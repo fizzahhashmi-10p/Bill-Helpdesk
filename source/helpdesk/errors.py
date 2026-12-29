@@ -15,3 +15,7 @@ class BillImageError(HelpdeskError):
 
 class ModelError(HelpdeskError):
     """The model call failed or returned something unusable."""
+
+
+class TicketError(HelpdeskError):
+    """A ticket couldn't be sent."""

@@ -22,6 +22,10 @@ from .store import Store
 
 PROMPTS = Path(__file__).parent / "prompts"
 READS = 3
+FRIENDLY_TONE = (
+    "You are talking with the customer directly. Be warm and friendly, like a helpful person at a desk, "
+    "while following every rule above."
+)
 
 
 def _prompt(name: str) -> str:
@@ -66,9 +70,13 @@ class BillService:
         self._store.save_result(key, extraction.model_dump())
         return extraction
 
-    def answer(self, image: bytes, extraction: Extraction, question: str, fresh: bool = False) -> Answer:
+    def answer(
+        self, image: bytes, extraction: Extraction, question: str, fresh: bool = False, friendly: bool = False
+    ) -> Answer:
         question = question.strip()
         system = _prompt("answer")
+        if friendly:
+            system = f"{system}\n\n{FRIENDLY_TONE}"
         details = _json(extraction.model_dump() | {"history_summary": _history_summary(extraction)})
         key = self._key("answer", image, *self._answer_models, self._answer_effort, system, details, question)
         if not fresh and (saved := self._store.get_result(key)):

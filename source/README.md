@@ -32,13 +32,19 @@ Then get a free key at https://aistudio.google.com/apikey, open `.env` and set `
 streamlit run app.py
 ```
 
-It opens at http://localhost:8501. Add one or more bill images and select **Read bills**. Each bill becomes a case with:
+It opens at http://localhost:8501 and first asks for your email, which keeps your bills and tickets together. Add one or more bill images and select **Read bills**. Each bill becomes a case with:
 
 - **Details:** the Level 1 fields, plus past months if the bill prints them
 - **Bill check:** the four checks with the numbers compared, and a status of Ready or Needs review
 - **Questions:** answers to customers' questions, each with a draft reply to edit and copy
 
 The case list can be filtered by status and provider.
+
+## Review tickets
+
+A bill marked Needs review offers a ticket for the billing authority, with a title, a description of what didn't add up and the bill attached. You can edit the text before creating it. Each case gets one ticket.
+
+By default the ticket is saved in the app and can be downloaded as an `.eml` file. To email it, set `TICKET_TO` to a dummy inbox you control and fill in the `SMTP_` settings in `.env`. For Gmail, use `smtp.gmail.com`, port 465 and an [app password](https://myaccount.google.com/apppasswords).
 
 ## Generate both CSV files
 
@@ -77,6 +83,7 @@ python evaluate.py --bills <folder of images> --labels <folder of json files>
 | `helpdesk/export.py` | Fills in the CSV templates |
 | `helpdesk/store.py` | Saves cases and results in SQLite |
 | `helpdesk/checks.py` | Bill checks and case status |
+| `helpdesk/tickets.py` | Review ticket wording and email |
 | `helpdesk/calculator.py`, `grounding.py` | Exact maths, and tracing figures back to the bill |
 | `helpdesk/prompts/` | Every prompt |
 
@@ -104,7 +111,7 @@ python evaluate.py --bills <folder of images> --labels <folder of json files>
 
 ## Data and privacy
 
-Bill images are sent to the Gemini API. On the free tier, Google may use them to improve its products, so real customers' bills should use a paid project. Cases are stored in `helpdesk.db` on your computer. The prompts exclude personal identifiers, and code hides ID-like numbers in answers. Prompts and responses are logged to `../trajectory/llm_calls.jsonl` without images or keys.
+Bill images are sent to the Gemini API. On the free tier, Google may use them to improve its products, so real customers' bills should use a paid project. Cases, tickets and the email you enter are stored in `helpdesk.db` on your computer. The email is not sent to the Gemini API; a ticket you send includes it and the bill image. The email is not verified, so it separates people's lists but is not a password. The prompts exclude personal identifiers, and code hides ID-like numbers in answers. Prompts and responses are logged to `../trajectory/llm_calls.jsonl` without images or keys.
 
 ## AI usage
 

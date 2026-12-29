@@ -5,8 +5,12 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from helpdesk import tickets
+from helpdesk.config import load_settings
 from helpdesk.service import Answer, BillService
 from helpdesk.store import Store
+
+EMAIL = "customer@example.com"
 
 APP = str(Path(__file__).resolve().parent.parent / "app.py")
 
@@ -18,7 +22,10 @@ def app(tmp_path, monkeypatch, extraction, png):
     monkeypatch.setenv("GEMINI_API_KEY", "")
     store = Store(tmp_path / "app.db")
     test = AppTest.from_file(APP, default_timeout=30)
-    test.add = lambda e=extraction, error=None: store.save_case("bill.png", png, e, error)
+    monkeypatch.setenv("SMTP_HOST", "")
+    test.session_state["email"] = EMAIL
+    test.add = lambda e=extraction, error=None: store.save_case("bill.png", png, e, error, EMAIL)
+    test.store = store
     return test
 
 
@@ -60,7 +67,7 @@ def test_filters_choose_the_cases_shown(app):
 
 
 def test_question_and_editable_reply(app, monkeypatch):
-    monkeypatch.setattr(BillService, "answer", lambda *a: Answer("You owe PKR 3,001.", ["3,001"]))
+    monkeypatch.setattr(BillService, "answer", lambda *a, **k: Answer("You owe PKR 3,001.", ["3,001"]))
     monkeypatch.setattr(BillService, "draft_reply", lambda *a: Answer("Dear customer, PKR 3,001.", []))
     app.add()
     app.run()
@@ -88,3 +95,43 @@ def test_unread_case_shows_reason_and_can_be_removed(app):
     assert "gas bill" in texts(app.error)
     click(app, "Remove this case")
     assert "No cases yet" in texts(app.info)
+
+
+def test_asks_for_email_first(app):
+    del app.session_state["email"]
+    app.run()
+    app.text_input[0].input("not-an-email")
+    click(app, "Let's get started")
+    assert "doesn't look like an email" in texts(app.error)
+    app.text_input[0].input("Someone@Example.com")
+    click(app, "Let's get started")
+    assert app.session_state["email"] == "someone@example.com"
+
+
+def test_cases_belong_to_their_email(app):
+    app.add()
+    app.session_state["email"] = "other@example.com"
+    app.run()
+    assert "No cases yet" in texts(app.info)
+
+
+def test_ticket_for_a_bill_that_needs_review(app, extraction):
+    wrong = extraction.model_copy(deep=True)
+    wrong.bill.units_consumed = 999
+    app.add(wrong)
+    app.run()
+    assert "Units check doesn't match" in app.text_area[0].value
+    click(app, "Create ticket")
+    [ticket] = app.store.list_tickets(EMAIL)
+    assert not ticket.sent
+    assert "TKT-00001" in texts(app.info)
+    mail = tickets.message(ticket, load_settings())
+    assert mail["To"] == "billing-review@authority.example"
+    assert mail["Reply-To"] == EMAIL
+    assert [a.get_content_type() for a in mail.iter_attachments()] == ["image/png"]
+
+
+def test_no_ticket_offered_for_a_good_bill(app):
+    app.add()
+    app.run()
+    assert "Create ticket" not in [b.label for b in app.button]

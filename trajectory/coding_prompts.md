@@ -75,3 +75,9 @@ The solution's own AI prompts are in `source/helpdesk/prompts/`. Its requests to
 **2026-12-29 03:03 UTC**
 
 > Prepare a zip archive for submission, excluding all user credentials and API key–related data or files. Save the archive to the Desktop with an appropriate name for the first iteration of this project.
+
+## Session 3
+
+**2026-12-29 03:35 UTC**
+
+> Enhance the application with a personalized helpdesk experience: ask users for their email address and communicate with them in a friendly tone. Add ticket creation for bills that need review: raise a ticket to a dummy authority account with a title and description, attach the bill, and state what was found to be wrong.

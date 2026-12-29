@@ -4,13 +4,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 import streamlit as st
 
+from helpdesk import tickets
 from helpdesk.checks import CANT_CHECK, MATCH, MISMATCH, NEEDS_REVIEW, READY, case_status, run_checks
 from helpdesk.config import Settings, load_settings
-from helpdesk.errors import BillImageError, ConfigError, HelpdeskError
+from helpdesk.errors import BillImageError, ConfigError, HelpdeskError, TicketError
 from helpdesk.images import open_bill
 from helpdesk.models import Extraction
 from helpdesk.service import BillService, build
-from helpdesk.store import Case, Store
+from helpdesk.store import Case, Store, Ticket
 
 NOT_READ = "Couldn't read"
 CHECK_ICONS = {MATCH: "✅", MISMATCH: "⚠️", CANT_CHECK: "➖"}
@@ -39,7 +40,41 @@ def status_of(case: Case) -> str:
     return case_status(case.extraction)[0] if case.extraction else NOT_READ
 
 
-def read_bills(files: list[tuple[str, bytes]], service: BillService, store: Store, workers: int) -> None:
+def sign_in() -> str:
+    """Ask for an email before anything else. It keeps each person's bills and tickets together."""
+    if email := st.session_state.get("email"):
+        return email
+    st.markdown("### Hi there! 👋")
+    st.write("I'm here to help you make sense of your electricity bill. First, what's your email?")
+    with st.form("sign-in"):
+        entered = st.text_input("Your email", placeholder="you@example.com")
+        submitted = st.form_submit_button("Let's get started", type="primary")
+    if submitted:
+        if tickets.is_email(entered.strip()):
+            st.session_state.email = entered.strip().lower()
+            st.rerun()
+        st.error("Hmm, that doesn't look like an email address. Could you check it?")
+    st.stop()
+
+
+def sidebar(email: str, store: Store) -> None:
+    with st.sidebar:
+        st.write("Signed in as")
+        st.text(email)
+        if st.button("Use a different email"):
+            st.session_state.clear()
+            st.rerun()
+        st.subheader("Your tickets")
+        mine = store.list_tickets(email)
+        for ticket in mine:
+            st.text(f"{ticket.reference} · {'Sent' if ticket.sent else 'Saved'}\n{ticket.title}")
+        if not mine:
+            st.caption("No tickets yet.")
+
+
+def read_bills(
+    files: list[tuple[str, bytes]], service: BillService, store: Store, workers: int, email: str
+) -> None:
     """Read each bill and save it as a case. A failed bill doesn't stop the others."""
     usable = []
     for name, data in files:
@@ -57,26 +92,26 @@ def read_bills(files: list[tuple[str, bytes]], service: BillService, store: Stor
 
     if not usable:
         return
-    with st.spinner(f"Reading {len(usable)} bill(s). This usually takes about a minute."), ThreadPoolExecutor(workers) as pool:
+    with st.spinner(f"Reading {len(usable)} bill(s) for you. This usually takes about a minute."), ThreadPoolExecutor(workers) as pool:
         results = list(pool.map(read, usable))
     for (name, data), (extraction, error) in zip(usable, results, strict=True):
         if isinstance(error, ConfigError):
             st.error(str(error))
             return
-        case_id = store.save_case(name, data, extraction, str(error) if error else None)
+        case_id = store.save_case(name, data, extraction, str(error) if error else None, email)
         st.session_state.selected = case_id
         if error:
             st.error(f"{name}: {error}")
 
 
-def upload_section(service: BillService, store: Store, workers: int) -> None:
+def upload_section(service: BillService, store: Store, workers: int, email: str) -> None:
     with st.form("upload", clear_on_submit=True):
         files = st.file_uploader("Add bill images", type=["png", "jpg", "jpeg"], accept_multiple_files=True)
         submitted = st.form_submit_button("Read bills", type="primary")
     if submitted and files:
-        read_bills([(f.name, f.getvalue()) for f in files], service, store, workers)
+        read_bills([(f.name, f.getvalue()) for f in files], service, store, workers, email)
     elif submitted:
-        st.info("Choose one or more bill images first.")
+        st.info("Please choose one or more bill images first.")
 
 
 def case_list(cases: list[Case]) -> Case | None:
@@ -166,12 +201,12 @@ def _trace_warning(figures: list[str]) -> None:
 def questions_tab(case: Case, service: BillService) -> None:
     chat = st.session_state.setdefault("chats", {}).setdefault(case.id, [])
     with st.form(f"ask-{case.id}", clear_on_submit=True):
-        question = st.text_input("Customer's question", placeholder="Why is my bill so high?")
+        question = st.text_input("What would you like to know about your bill?", placeholder="Why is my bill so high?")
         asked = st.form_submit_button("Get answer", type="primary")
     if asked and question.strip():
         try:
-            with st.spinner("Checking the bill"):
-                chat.insert(0, {"question": question.strip(), "answer": service.answer(case.image, case.extraction, question)})
+            with st.spinner("Good question! Let me look at your bill"):
+                chat.insert(0, {"question": question.strip(), "answer": service.answer(case.image, case.extraction, question, friendly=True)})
         except HelpdeskError as e:
             st.error(str(e))
     for index in range(len(chat)):
@@ -203,7 +238,56 @@ def _question_card(case: Case, item: dict, key: str, service: BillService) -> No
             st.code(item["reply"], language=None, wrap_lines=True)
 
 
-def case_view(case: Case, service: BillService, store: Store, workers: int) -> None:
+def ticket_section(case: Case, store: Store, settings: Settings, email: str) -> None:
+    """Offer a review ticket for a bill whose numbers don't add up."""
+    with st.container(border=True):
+        st.markdown("**Want the billing authority to look at this?**")
+        ticket = next((t for t in store.list_tickets(email) if t.case_id == case.id), None)
+        if ticket is None:
+            title, description = tickets.draft(case.extraction, email)
+            with st.form(f"ticket-{case.id}"):
+                title = st.text_input("Title", title)
+                description = st.text_area("Description", description, height=300)
+                st.caption(f"Your bill image is attached. The ticket goes to {settings.ticket_to}")
+                submitted = st.form_submit_button("Create ticket", type="primary")
+            if not submitted:
+                return
+            if not title.strip() or not description.strip():
+                st.error("Please keep a title and a description.")
+                return
+            ticket = store.create_ticket(case.id, email, title.strip(), description.strip(), case.image)
+            if settings.can_send_email:
+                _send(ticket, store, settings)
+            st.rerun()
+        _ticket_status(ticket, store, settings)
+
+
+def _send(ticket: Ticket, store: Store, settings: Settings) -> None:
+    try:
+        with st.spinner("Sending your ticket"):
+            tickets.send(ticket, settings)
+        store.mark_sent(ticket.number)
+    except TicketError as e:
+        st.session_state.ticket_error = str(e)
+
+
+def _ticket_status(ticket: Ticket, store: Store, settings: Settings) -> None:
+    if ticket.sent:
+        st.success(f"All done! {ticket.reference} was emailed to {settings.ticket_to}.")
+    else:
+        st.info(f"{ticket.reference} is saved but hasn't been emailed. You can download it below.")
+        if error := st.session_state.pop("ticket_error", None):
+            st.error(error)
+        if settings.can_send_email and st.button("Send ticket", key=f"send-{ticket.number}"):
+            _send(ticket, store, settings)
+            st.rerun()
+    st.download_button(
+        "Download ticket email", tickets.message(ticket, settings).as_bytes(), f"{ticket.reference}.eml",
+        "message/rfc822", key=f"download-{ticket.number}",
+    )
+
+
+def case_view(case: Case, service: BillService, store: Store, settings: Settings, email: str) -> None:
     st.header(case.name)
     picture, content = st.columns([2, 3], gap="large")
     picture.image(case.image, width="stretch")
@@ -211,14 +295,15 @@ def case_view(case: Case, service: BillService, store: Store, workers: int) -> N
         if case.extraction is None:
             st.error(case.error)
             if st.button("Try again"):
-                read_bills([(case.name, case.image)], service, store, workers)
+                read_bills([(case.name, case.image)], service, store, settings.max_workers, email)
                 st.rerun()
         else:
             status, reasons = case_status(case.extraction)
             if status == READY:
-                st.success(READY)
+                st.success(f"{READY}: good news, I didn't find any problems with this bill.")
             else:
                 st.warning(f"{NEEDS_REVIEW}: {'; '.join(reasons)}.")
+                ticket_section(case, store, settings, email)
             details, checks, questions = st.tabs(["Details", "Bill check", "Questions"])
             with details:
                 details_tab(case.extraction)
@@ -241,17 +326,20 @@ def main() -> None:
     except HelpdeskError as e:
         st.error(str(e))
         st.stop()
+    email = sign_in()
+    sidebar(email, store)
+    st.write("Welcome! Share your bill and I'll walk you through it. 😊")
     try:
         settings.require_api_key()
     except ConfigError as e:
         st.warning(str(e))
-    upload_section(service, store, settings.max_workers)
-    cases = store.list_cases()
+    upload_section(service, store, settings.max_workers, email)
+    cases = store.list_cases(email)
     if not cases:
-        st.info("No cases yet. Add a bill image to start.")
+        st.info("No cases yet. Add a picture of your bill and I'll take a look.")
         return
     if case := case_list(cases):
-        case_view(case, service, store, settings.max_workers)
+        case_view(case, service, store, settings, email)
 
 
 main()

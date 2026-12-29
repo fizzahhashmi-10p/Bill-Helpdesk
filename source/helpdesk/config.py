@@ -13,6 +13,8 @@ EFFORTS = ("low", "medium", "high")
 READ_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
 ANSWER_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
 PLACEHOLDER_KEY = "your-api-key-here"
+# A reserved domain, so nothing reaches a real company by accident.
+TICKET_TO = "billing-review@authority.example"
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,15 @@ class Settings:
     max_workers: int
     database_path: Path
     llm_log_path: Path
+    ticket_to: str = TICKET_TO
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_user: str = ""
+    smtp_password: str = ""
+
+    @property
+    def can_send_email(self) -> bool:
+        return bool(self.smtp_host and self.smtp_user and self.smtp_password)
 
     def require_api_key(self) -> str:
         if not self.api_key or self.api_key == PLACEHOLDER_KEY:
@@ -54,6 +65,9 @@ def load_settings() -> Settings:
     workers = os.getenv("MAX_WORKERS", "3")
     if not workers.isdigit() or int(workers) < 1:
         raise ConfigError(f"MAX_WORKERS must be a whole number above 0, not '{workers}'.")
+    port = os.getenv("SMTP_PORT", "465")
+    if not port.isdigit():
+        raise ConfigError(f"SMTP_PORT must be a number, not '{port}'.")
     return Settings(
         api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         read_models=_models("READ_MODELS", READ_MODELS),
@@ -63,4 +77,9 @@ def load_settings() -> Settings:
         max_workers=int(workers),
         database_path=SOURCE_DIR / os.getenv("DATABASE_PATH", "helpdesk.db"),
         llm_log_path=SOURCE_DIR / os.getenv("LLM_LOG_PATH", "../trajectory/llm_calls.jsonl"),
+        ticket_to=os.getenv("TICKET_TO", "").strip() or TICKET_TO,
+        smtp_host=os.getenv("SMTP_HOST", "").strip(),
+        smtp_port=int(port),
+        smtp_user=os.getenv("SMTP_USER", "").strip(),
+        smtp_password=os.getenv("SMTP_PASSWORD", "").strip(),
     )
