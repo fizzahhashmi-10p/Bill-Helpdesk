@@ -3,9 +3,11 @@
 import io
 
 import pytest
+
 from conftest import make_png
 from PIL import Image
 
+from helpdesk import charts
 from helpdesk.calculator import CalculationError, calculate
 from helpdesk.checks import CANT_CHECK, MATCH, MISMATCH, NEEDS_REVIEW, READY, case_status, run_checks
 from helpdesk.errors import BillImageError
@@ -128,3 +130,15 @@ def test_images_are_limited_and_get_close_ups(size):
 def test_fuel_adjustment_month_accepts_the_printed_form(extraction, printed, month):
     details = extraction.facts.model_dump() | {"fuel_adjustment_month": printed}
     assert BillFacts.model_validate(details).fuel_adjustment_month == month
+
+
+def test_pie_groups_charges_with_taxes_and_leaves_out_credits(extraction):
+    slices, credits = charts.breakdown(extraction)
+    assert {s["part"]: s["amount"] for s in slices} == {"Energy": 3000.5, "GST and taxes": 450, "Other": 50}
+    assert credits == -500
+    assert sum(s["share"] for s in slices) == pytest.approx(1)
+
+
+def test_history_ends_with_this_month(extraction):
+    assert [(p["month"], p["value"]) for p in charts.history(extraction, charts.UNITS)] == [
+        ("Mar 25", 200), ("Mar 26", 150)]

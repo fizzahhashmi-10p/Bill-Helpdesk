@@ -34,6 +34,7 @@ streamlit run app.py
 
 It opens at http://localhost:8501 and first asks for your email, which keeps your bills and tickets together. Add one or more bill images and select **Read bills**. Each bill becomes a case with:
 
+- **Charts:** beside their tables, a donut of charges and taxes, and a line of past bill amounts or units
 - **Details:** the Level 1 fields, plus past months if the bill prints them
 - **Bill check:** the four checks with the numbers compared, and a status of Ready or Needs review
 - **Questions:** answers to customers' questions, each with a draft reply to edit and copy
@@ -85,6 +86,7 @@ python evaluate.py --bills <folder of images> --labels <folder of json files>
 | `helpdesk/export.py` | Fills in the CSV templates |
 | `helpdesk/store.py` | Saves cases and results in SQLite |
 | `helpdesk/checks.py` | Bill checks and case status |
+| `helpdesk/charts.py` | Chart data and descriptions |
 | `helpdesk/tickets.py` | Review ticket wording and email |
 | `helpdesk/calculator.py`, `grounding.py` | Exact maths, and tracing figures back to the bill |
 | `helpdesk/prompts/` | Every prompt |

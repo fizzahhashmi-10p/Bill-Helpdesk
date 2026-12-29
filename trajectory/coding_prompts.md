@@ -93,3 +93,19 @@ The solution's own AI prompts are in `source/helpdesk/prompts/`. Its requests to
 **2026-12-29 04:10 UTC**
 
 > If a ticket already exists for a bill, do not offer the option to create another one, to avoid duplicates.
+
+**2026-12-29 14:58 UTC**
+
+> Add a pie chart of charges and taxes combined and a line chart of past bills. Keep the current theme, follow good interactive UI practice, and place the charts under the bill image, to the left of the tabular data.
+
+**2026-12-29 15:03 UTC**
+
+> Place each chart directly beside its tabular data: the pie chart next to the charges and taxes, and the line chart next to the past bill data.
+
+**2026-12-29 15:10 UTC**
+
+> Make the layout of each chart and its table responsive, giving the chart 60% of the width and the table 40%.
+
+**2026-12-29 15:12 UTC**
+
+> Make the pie in the pie chart larger.

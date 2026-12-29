@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
-from helpdesk import tickets
+from helpdesk import charts, tickets
 from helpdesk.checks import CANT_CHECK, MATCH, MISMATCH, NEEDS_REVIEW, READY, case_status, run_checks
 from helpdesk.config import Settings, load_settings
 from helpdesk.errors import BillImageError, ConfigError, HelpdeskError, TicketError
@@ -21,6 +21,7 @@ LINE_NAMES = {"fpa": "Fuel price adjustment", "gst": "GST"}
 BILLS = "My bills"
 TICKETS = "My tickets"
 PAKISTAN = timezone(timedelta(hours=5))
+TABLE_AND_CHART = (2, 3)  # 40% table, 60% chart
 VIEW_LABELS = {BILLS: "🧾 My bills", TICKETS: "🎫 My tickets"}
 SUGGESTED_QUESTIONS = ("Why is my bill this amount?", "When is my due date?", "What if I pay late?")
 
@@ -37,9 +38,15 @@ STYLE = """
 .st-key-view button {font-size: 1.15rem; padding: .7rem 2.2rem;}
 .st-key-view button p {font-size: 1.15rem; font-weight: 600;}
 [data-testid="stMetric"] {background: #F1EDFF; border-radius: 16px; padding: .8rem 1rem;}
+[data-testid="stMetricValue"] {font-size: 1.45rem;}
 .stButton button, .stFormSubmitButton button, .stDownloadButton button {transition: transform .15s, box-shadow .15s;}
 .stButton button:hover, .stFormSubmitButton button:hover, .stDownloadButton button:hover {
   transform: translateY(-2px); box-shadow: 0 6px 16px rgba(108, 76, 241, .25);}
+/* A table and its chart go one above the other when there isn't room side by side. */
+@media (max-width: 1000px) {
+  [class*="st-key-split"] [data-testid="stHorizontalBlock"] {flex-wrap: wrap;}
+  [class*="st-key-split"] [data-testid="stColumn"] {min-width: 100%;}
+}
 </style>
 """
 HERO = """
@@ -194,12 +201,48 @@ def _case_row(case: Case) -> dict:
     }
 
 
-def details_tab(e: Extraction) -> None:
+def breakdown_chart(e: Extraction) -> None:
+    slices, credits = charts.breakdown(e)
+    with st.container(border=True):
+        st.markdown("🥧 **Where your money goes**")
+        if slices:
+            st.vega_lite_chart(charts.pie_spec(slices), width="stretch")
+            st.caption(f"Charges and taxes of {money(sum(s['amount'] for s in slices))}. Hover a slice for details.")
+            if credits:
+                st.caption(f"Credits of {money(credits)} aren't in the chart.")
+        else:
+            st.caption("No charge or tax amounts were read from this bill.")
+
+
+def history_chart(case: Case) -> None:
+    e = case.extraction
+    with st.container(border=True):
+        st.markdown("📈 **Your past bills**")
+        has_amounts = len(charts.history(e, charts.AMOUNT)) > 1
+        measure = st.segmented_control(
+            "Show", [charts.AMOUNT, charts.UNITS], default=charts.AMOUNT if has_amounts else charts.UNITS,
+            required=True, key=f"measure-{case.id}", label_visibility="collapsed",
+        )
+        points = charts.history(e, measure)
+        if len(points) > 1:
+            st.vega_lite_chart(charts.line_spec(points, measure), width="stretch")
+            st.caption(f"{len(points)} months printed on the bill. This month is in orange.")
+        else:
+            st.caption("This bill doesn't print enough past months to draw a line.")
+
+
+def summary_amounts(e: Extraction) -> None:
     b = e.bill
     columns = st.columns(3)
     columns[0].metric("Payable by due date", money(b.payable_within_due_date))
     columns[1].metric("Payable after due date", money(b.payable_after_due_date))
     columns[2].metric("Current bill", money(b.current_bill))
+
+
+def details_tab(case: Case) -> None:
+    """The Level 1 fields, with each chart beside the table it draws."""
+    e = case.extraction
+    b = e.bill
     fields = {
         "Provider": b.provider,
         "Tariff": b.tariff or "Not available",
@@ -214,16 +257,21 @@ def details_tab(e: Extraction) -> None:
         "Arrears": money(b.arrears),
     }
     st.table([{"Detail": k, "Value": v} for k, v in fields.items()])
-    for title, lines, total in (("Charges", b.charges, b.total_charges), ("Taxes", b.taxes, b.total_taxes)):
-        st.subheader(title)
-        if lines:
-            st.table([{"Type": line_name(x.type), "Amount": money(x.amount)} for x in lines])
-        else:
-            st.write("No breakdown is printed.")
-        st.write(f"**Total {title.lower()}:** {money(total)}")
+    table, chart = st.container(key="split-charges").columns(TABLE_AND_CHART, gap="large")
+    with table:
+        for title, lines, total in (("Charges", b.charges, b.total_charges), ("Taxes", b.taxes, b.total_taxes)):
+            st.subheader(title)
+            if lines:
+                st.table([{"Type": line_name(x.type), "Amount": money(x.amount)} for x in lines])
+            else:
+                st.write("No breakdown is printed.")
+            st.write(f"**Total {title.lower()}:** {money(total)}")
+    with chart:
+        breakdown_chart(e)
     if e.facts.history:
         st.subheader("Past months")
-        st.dataframe(
+        table, chart = st.container(key="split-history").columns(TABLE_AND_CHART, gap="large")
+        table.dataframe(
             [
                 {"Month": h.month, "Units": number(h.units), "Bill": money(h.bill_amount), "Payment": money(h.payment)}
                 for h in e.facts.history
@@ -231,6 +279,8 @@ def details_tab(e: Extraction) -> None:
             hide_index=True,
             width="stretch",
         )
+        with chart:
+            history_chart(case)
 
 
 def checks_tab(e: Extraction) -> None:
@@ -425,14 +475,19 @@ def case_view(case: Case, service: BillService, store: Store, settings: Settings
             else:
                 st.warning(f"{NEEDS_REVIEW}: {'; '.join(reasons)}.")
                 ticket_section(case, store, settings, email)
-            details, checks, questions = st.tabs(["📄 Details", "🔍 Bill check", "💬 Questions"])
-            with details:
-                details_tab(case.extraction)
-            with checks:
-                checks_tab(case.extraction)
-            with questions:
-                questions_tab(case, service)
-        if st.button("Remove this case"):
+            summary_amounts(case.extraction)
+        remove = st.button("Remove this case")
+    if case.extraction:
+        # Full width, so each table has room for its chart beside it.
+        details, checks, questions = st.tabs(["📄 Details", "🔍 Bill check", "💬 Questions"])
+        with details:
+            details_tab(case)
+        with checks:
+            checks_tab(case.extraction)
+        with questions:
+            questions_tab(case, service)
+    with content:
+        if remove:
             store.delete_case(case.id)
             st.session_state.get("chats", {}).pop(case.id, None)
             st.rerun()
