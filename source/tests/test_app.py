@@ -135,3 +135,21 @@ def test_no_ticket_offered_for_a_good_bill(app):
     app.add()
     app.run()
     assert "Create ticket" not in [b.label for b in app.button]
+
+
+def test_ticket_history_and_switching(app, png):
+    first = app.store.create_ticket("one", EMAIL, "First bill", "Units are wrong.", png)
+    app.store.create_ticket("two", EMAIL, "Second bill", "Taxes are wrong.", png)
+    app.store.create_ticket("three", "other@example.com", "Not mine", "x", png)
+    app.run()
+    app.radio(key="view").set_value("My tickets").run()
+    assert not app.exception
+    assert list(app.dataframe[0].value["Title"]) == ["Second bill", "First bill"]
+    assert "Taxes are wrong." in texts(app.text)
+    app.selectbox(key="ticket").select(first.number).run()
+    assert "Units are wrong." in texts(app.text)
+    click(app, "Mark as resolved")
+    assert "Marked resolved" in texts(app.text)
+    assert "Open tickets: 1" in texts(app.caption)
+    click(app, "Reopen ticket")
+    assert [e for e, _ in app.store.list_tickets(EMAIL)[1].history] == ["Created", "Marked resolved", "Reopened"]

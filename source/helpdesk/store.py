@@ -31,7 +31,13 @@ CREATE TABLE IF NOT EXISTS tickets (
     sent INTEGER NOT NULL DEFAULT 0,
     created TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ticket_events (number INTEGER NOT NULL, event TEXT NOT NULL, at TEXT NOT NULL);
 """
+
+CREATED = "Created"
+EMAILED = "Emailed"
+RESOLVED = "Marked resolved"
+REOPENED = "Reopened"
 
 
 @dataclass(frozen=True)
@@ -52,6 +58,13 @@ class Ticket:
     description: str
     image: bytes
     sent: bool
+    history: tuple[tuple[str, str], ...]
+    """Everything that happened, oldest first, as (event, UTC time)."""
+
+    @property
+    def resolved(self) -> bool:
+        changes = [event for event, _ in self.history if event in (RESOLVED, REOPENED)]
+        return bool(changes) and changes[-1] == RESOLVED
 
     @property
     def reference(self) -> str:
@@ -117,9 +130,20 @@ class Store:
 
     def mark_sent(self, number: int) -> None:
         self._run(lambda db: db.execute("UPDATE tickets SET sent = 1 WHERE number = ?", (number,)))
+        self.add_event(number, EMAILED)
+
+    def add_event(self, number: int, event: str) -> None:
+        row = (number, event, datetime.now(UTC).isoformat())
+        self._run(lambda db: db.execute("INSERT INTO ticket_events VALUES (?, ?, ?)", row))
 
     def list_tickets(self, owner: str) -> list[Ticket]:
         rows = self._run(lambda db: db.execute(
-            "SELECT number, case_id, owner, title, description, image, sent FROM tickets "
+            "SELECT number, case_id, owner, title, description, image, sent, created FROM tickets "
             "WHERE owner = ? ORDER BY number DESC", (owner,)).fetchall())
-        return [Ticket(*row[:6], bool(row[6])) for row in rows]
+        events = self._run(lambda db: db.execute(
+            "SELECT number, event, at FROM ticket_events WHERE number IN "
+            "(SELECT number FROM tickets WHERE owner = ?) ORDER BY rowid", (owner,)).fetchall())
+        return [
+            Ticket(*row[:6], bool(row[6]), ((CREATED, row[7]), *((e, at) for n, e, at in events if n == row[0])))
+            for row in rows
+        ]

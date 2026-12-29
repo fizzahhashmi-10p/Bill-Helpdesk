@@ -81,3 +81,7 @@ The solution's own AI prompts are in `source/helpdesk/prompts/`. Its requests to
 **2026-12-29 03:35 UTC**
 
 > Enhance the application with a personalized helpdesk experience: ask users for their email address and communicate with them in a friendly tone. Add ticket creation for bills that need review: raise a ticket to a dummy authority account with a title and description, attach the bill, and state what was found to be wrong.
+
+**2026-12-29 03:57 UTC**
+
+> Improve the ticketing system so that tickets are maintained over time: give users a view of their ticket history and let them switch between tickets.

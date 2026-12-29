@@ -1,6 +1,7 @@
 """Helpdesk screen. Start with: streamlit run app.py"""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
@@ -11,12 +12,15 @@ from helpdesk.errors import BillImageError, ConfigError, HelpdeskError, TicketEr
 from helpdesk.images import open_bill
 from helpdesk.models import Extraction
 from helpdesk.service import BillService, build
-from helpdesk.store import Case, Store, Ticket
+from helpdesk.store import REOPENED, RESOLVED, Case, Store, Ticket
 
 NOT_READ = "Couldn't read"
 CHECK_ICONS = {MATCH: "✅", MISMATCH: "⚠️", CANT_CHECK: "➖"}
 STATUS_ICONS = {READY: "✅", NEEDS_REVIEW: "⚠️", NOT_READ: "❌"}
 LINE_NAMES = {"fpa": "Fuel price adjustment", "gst": "GST"}
+BILLS = "My bills"
+TICKETS = "My tickets"
+PAKISTAN = timezone(timedelta(hours=5))
 
 
 @st.cache_resource
@@ -57,19 +61,18 @@ def sign_in() -> str:
     st.stop()
 
 
-def sidebar(email: str, store: Store) -> None:
+def sidebar(email: str, store: Store) -> str:
+    """Who is signed in, and which page to show."""
     with st.sidebar:
         st.write("Signed in as")
         st.text(email)
         if st.button("Use a different email"):
             st.session_state.clear()
             st.rerun()
-        st.subheader("Your tickets")
-        mine = store.list_tickets(email)
-        for ticket in mine:
-            st.text(f"{ticket.reference} · {'Sent' if ticket.sent else 'Saved'}\n{ticket.title}")
-        if not mine:
-            st.caption("No tickets yet.")
+        view = st.radio("Go to", [BILLS, TICKETS], key="view")
+        still_open = sum(not t.resolved for t in store.list_tickets(email))
+        st.caption(f"Open tickets: {still_open}")
+    return view
 
 
 def read_bills(
@@ -287,6 +290,66 @@ def _ticket_status(ticket: Ticket, store: Store, settings: Settings) -> None:
     )
 
 
+def when(at: str) -> str:
+    return datetime.fromisoformat(at).astimezone(PAKISTAN).strftime("%d %b %Y, %I:%M %p PKT")
+
+
+def _state(ticket: Ticket) -> str:
+    return "Resolved" if ticket.resolved else "Open"
+
+
+def tickets_page(store: Store, settings: Settings, email: str) -> None:
+    """Ticket history, with one ticket open at a time."""
+    st.header("My tickets")
+    mine = store.list_tickets(email)
+    if not mine:
+        st.info("No tickets yet. When a bill needs review, you can raise one from that bill.")
+        return
+    state = st.radio("Show", ["All", "Open", "Resolved"], horizontal=True)
+    shown = [t for t in mine if state in ("All", _state(t))]
+    if not shown:
+        st.info(f"You have no {state.lower()} tickets.")
+        return
+    st.dataframe(
+        [
+            {
+                "Ticket": t.reference, "Title": t.title, "Status": _state(t),
+                "Emailed": "Yes" if t.sent else "No", "Created": when(t.history[0][1]),
+                "Last update": when(t.history[-1][1]),
+            }
+            for t in shown
+        ],
+        hide_index=True,
+        width="stretch",
+    )
+    by_number = {t.number: t for t in shown}
+    if st.session_state.get("ticket") not in by_number:
+        st.session_state.ticket = shown[0].number
+    number = st.selectbox(
+        "Open ticket", list(by_number), format_func=lambda n: f"{by_number[n].reference}: {by_number[n].title}",
+        key="ticket",
+    )
+    _ticket_view(by_number[number], store, settings)
+
+
+def _ticket_view(ticket: Ticket, store: Store, settings: Settings) -> None:
+    st.subheader(f"{ticket.reference} · {_state(ticket)}")
+    picture, content = st.columns([2, 3], gap="large")
+    picture.image(ticket.image, width="stretch")
+    with content:
+        st.text(ticket.title)
+        with st.container(border=True):
+            st.text(ticket.description)
+        st.markdown("**History**")
+        for event, at in ticket.history:
+            st.text(f"{when(at)}  {event}")
+        _ticket_status(ticket, store, settings)
+        label, event = ("Reopen ticket", REOPENED) if ticket.resolved else ("Mark as resolved", RESOLVED)
+        if st.button(label, key=f"state-{ticket.number}"):
+            store.add_event(ticket.number, event)
+            st.rerun()
+
+
 def case_view(case: Case, service: BillService, store: Store, settings: Settings, email: str) -> None:
     st.header(case.name)
     picture, content = st.columns([2, 3], gap="large")
@@ -327,7 +390,9 @@ def main() -> None:
         st.error(str(e))
         st.stop()
     email = sign_in()
-    sidebar(email, store)
+    if sidebar(email, store) == TICKETS:
+        tickets_page(store, settings, email)
+        return
     st.write("Welcome! Share your bill and I'll walk you through it. 😊")
     try:
         settings.require_api_key()
