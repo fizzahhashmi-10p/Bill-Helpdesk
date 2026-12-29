@@ -21,6 +21,40 @@ LINE_NAMES = {"fpa": "Fuel price adjustment", "gst": "GST"}
 BILLS = "My bills"
 TICKETS = "My tickets"
 PAKISTAN = timezone(timedelta(hours=5))
+VIEW_LABELS = {BILLS: "🧾 My bills", TICKETS: "🎫 My tickets"}
+SUGGESTED_QUESTIONS = ("Why is my bill this amount?", "When is my due date?", "What if I pay late?")
+
+# Fixed markup only. Nothing typed by a person or read from a bill goes into it.
+STYLE = """
+<style>
+.hero {background: linear-gradient(120deg, #6C4CF1, #C04BD8 55%, #FF7A59); color: white;
+  border-radius: 22px; padding: 1.6rem 2rem;}
+.hero h1 {color: white; margin: 0; padding: 0; font-size: 2.2rem;}
+.hero p {margin: .4rem 0 0; font-size: 1.1rem;}
+.steps {display: flex; flex-wrap: wrap; gap: .8rem;}
+.step {flex: 1 1 180px; border-radius: 16px; padding: 1rem 1.2rem; color: #1F1B2E;}
+.step b {display: block; font-size: 1.05rem;}
+.st-key-view button {font-size: 1.15rem; padding: .7rem 2.2rem;}
+.st-key-view button p {font-size: 1.15rem; font-weight: 600;}
+[data-testid="stMetric"] {background: #F1EDFF; border-radius: 16px; padding: .8rem 1rem;}
+.stButton button, .stFormSubmitButton button, .stDownloadButton button {transition: transform .15s, box-shadow .15s;}
+.stButton button:hover, .stFormSubmitButton button:hover, .stDownloadButton button:hover {
+  transform: translateY(-2px); box-shadow: 0 6px 16px rgba(108, 76, 241, .25);}
+</style>
+"""
+HERO = """
+<div class="hero">
+  <h1>⚡ Bill Helpdesk</h1>
+  <p>Your friendly guide to electricity bills from K-Electric, LESCO and IESCO.</p>
+</div>
+"""
+STEPS = """
+<div class="steps">
+  <div class="step" style="background:#E8E1FF"><b>📤 1. Share your bill</b>Upload a photo or a scan.</div>
+  <div class="step" style="background:#FFE3F4"><b>💬 2. Ask anything</b>Get a plain answer about it.</div>
+  <div class="step" style="background:#FFE9DC"><b>🎫 3. Raise a ticket</b>If the numbers don't add up.</div>
+</div>
+"""
 
 
 @st.cache_resource
@@ -48,11 +82,14 @@ def sign_in() -> str:
     """Ask for an email before anything else. It keeps each person's bills and tickets together."""
     if email := st.session_state.get("email"):
         return email
-    st.markdown("### Hi there! 👋")
-    st.write("I'm here to help you make sense of your electricity bill. First, what's your email?")
-    with st.form("sign-in"):
-        entered = st.text_input("Your email", placeholder="you@example.com")
-        submitted = st.form_submit_button("Let's get started", type="primary")
+    st.html(STEPS)
+    _, middle, _ = st.columns([1, 2, 1])
+    with middle:
+        st.markdown("### Hi there! 👋")
+        st.write("I'm here to help you make sense of your electricity bill. First, what's your email?")
+        with st.form("sign-in"):
+            entered = st.text_input("Your email", placeholder="you@example.com", icon="📧")
+            submitted = st.form_submit_button("Let's get started", type="primary", width="stretch")
     if submitted:
         if tickets.is_email(entered.strip()):
             st.session_state.email = entered.strip().lower()
@@ -61,17 +98,24 @@ def sign_in() -> str:
     st.stop()
 
 
-def sidebar(email: str, store: Store) -> str:
-    """Who is signed in, and which page to show."""
+def sidebar(email: str) -> None:
     with st.sidebar:
-        st.write("Signed in as")
+        st.markdown("### 👤 Signed in as")
         st.text(email)
         if st.button("Use a different email"):
             st.session_state.clear()
             st.rerun()
-        view = st.radio("Go to", [BILLS, TICKETS], key="view")
-        still_open = sum(not t.resolved for t in store.list_tickets(email))
-        st.caption(f"Open tickets: {still_open}")
+
+
+def view_switch(email: str, store: Store) -> str:
+    """The large switch between bills and tickets."""
+    still_open = sum(not t.resolved for t in store.list_tickets(email))
+    left, right = st.columns([3, 1], vertical_alignment="center")
+    view = left.segmented_control(
+        "Go to", [BILLS, TICKETS], default=BILLS, required=True, key="view",
+        format_func=VIEW_LABELS.get, label_visibility="collapsed",
+    )
+    right.badge(f"Open tickets: {still_open}", color="orange" if still_open else "green")
     return view
 
 
@@ -109,8 +153,8 @@ def read_bills(
 
 def upload_section(service: BillService, store: Store, workers: int, email: str) -> None:
     with st.form("upload", clear_on_submit=True):
-        files = st.file_uploader("Add bill images", type=["png", "jpg", "jpeg"], accept_multiple_files=True)
-        submitted = st.form_submit_button("Read bills", type="primary")
+        files = st.file_uploader("📤 Add bill images", type=["png", "jpg", "jpeg"], accept_multiple_files=True)
+        submitted = st.form_submit_button("Read bills", type="primary", icon="✨")
     if submitted and files:
         read_bills([(f.name, f.getvalue()) for f in files], service, store, workers, email)
     elif submitted:
@@ -205,7 +249,11 @@ def questions_tab(case: Case, service: BillService) -> None:
     chat = st.session_state.setdefault("chats", {}).setdefault(case.id, [])
     with st.form(f"ask-{case.id}", clear_on_submit=True):
         question = st.text_input("What would you like to know about your bill?", placeholder="Why is my bill so high?")
-        asked = st.form_submit_button("Get answer", type="primary")
+        asked = st.form_submit_button("Get answer", type="primary", icon="💬")
+    st.caption("Or try one of these:")
+    for column, suggestion in zip(st.columns(len(SUGGESTED_QUESTIONS)), SUGGESTED_QUESTIONS, strict=True):
+        if column.button(suggestion, key=f"suggest-{case.id}-{suggestion}", width="stretch"):
+            question, asked = suggestion, True
     if asked and question.strip():
         try:
             with st.spinner("Good question! Let me look at your bill"):
@@ -219,9 +267,9 @@ def questions_tab(case: Case, service: BillService) -> None:
 
 def _question_card(case: Case, item: dict, key: str, service: BillService) -> None:
     with st.container(border=True):
-        st.markdown("**Question**")
+        st.markdown("🙋 **Question**")
         st.text(item["question"])
-        st.markdown("**Answer**")
+        st.markdown("💡 **Answer**")
         st.text(item["answer"].text)
         _trace_warning(item["answer"].untraced)
         if st.button("Draft a reply", key=f"draft-{key}"):
@@ -245,24 +293,33 @@ def ticket_section(case: Case, store: Store, settings: Settings, email: str) -> 
     """Offer a review ticket for a bill whose numbers don't add up."""
     with st.container(border=True):
         st.markdown("**Want the billing authority to look at this?**")
-        ticket = next((t for t in store.list_tickets(email) if t.case_id == case.id), None)
+        bill = tickets.bill_identity(case.extraction)
+        ticket = store.find_ticket(email, case.id, bill)
         if ticket is None:
             title, description = tickets.draft(case.extraction, email)
             with st.form(f"ticket-{case.id}"):
                 title = st.text_input("Title", title)
                 description = st.text_area("Description", description, height=300)
                 st.caption(f"Your bill image is attached. The ticket goes to {settings.ticket_to}")
-                submitted = st.form_submit_button("Create ticket", type="primary")
+                submitted = st.form_submit_button("Create ticket", type="primary", icon="🎫")
             if not submitted:
                 return
             if not title.strip() or not description.strip():
                 st.error("Please keep a title and a description.")
                 return
-            ticket = store.create_ticket(case.id, email, title.strip(), description.strip(), case.image)
+            ticket = store.create_ticket(case.id, email, title.strip(), description.strip(), case.image, bill)
             if settings.can_send_email:
                 _send(ticket, store, settings)
+            st.session_state.new_ticket = ticket.reference
             st.rerun()
+        st.write(f"A ticket already exists for this bill: **{ticket.reference}** ({_state(ticket)}).")
+        st.button("View ticket", key=f"view-{case.id}", on_click=_open_ticket, args=(ticket.number,), icon="🎫")
         _ticket_status(ticket, store, settings)
+
+
+def _open_ticket(number: int) -> None:
+    st.session_state.view = TICKETS
+    st.session_state.ticket = number
 
 
 def _send(ticket: Ticket, store: Store, settings: Settings) -> None:
@@ -313,7 +370,7 @@ def tickets_page(store: Store, settings: Settings, email: str) -> None:
     st.dataframe(
         [
             {
-                "Ticket": t.reference, "Title": t.title, "Status": _state(t),
+                "Ticket": t.reference, "Title": t.title, "Status": f"{'✅' if t.resolved else '🟠'} {_state(t)}",
                 "Emailed": "Yes" if t.sent else "No", "Created": when(t.history[0][1]),
                 "Last update": when(t.history[-1][1]),
             }
@@ -333,7 +390,8 @@ def tickets_page(store: Store, settings: Settings, email: str) -> None:
 
 
 def _ticket_view(ticket: Ticket, store: Store, settings: Settings) -> None:
-    st.subheader(f"{ticket.reference} · {_state(ticket)}")
+    st.subheader(ticket.reference)
+    st.badge(_state(ticket), color="green" if ticket.resolved else "orange")
     picture, content = st.columns([2, 3], gap="large")
     picture.image(ticket.image, width="stretch")
     with content:
@@ -367,7 +425,7 @@ def case_view(case: Case, service: BillService, store: Store, settings: Settings
             else:
                 st.warning(f"{NEEDS_REVIEW}: {'; '.join(reasons)}.")
                 ticket_section(case, store, settings, email)
-            details, checks, questions = st.tabs(["Details", "Bill check", "Questions"])
+            details, checks, questions = st.tabs(["📄 Details", "🔍 Bill check", "💬 Questions"])
             with details:
                 details_tab(case.extraction)
             with checks:
@@ -382,7 +440,8 @@ def case_view(case: Case, service: BillService, store: Store, settings: Settings
 
 def main() -> None:
     st.set_page_config(page_title="Bill Helpdesk", page_icon="⚡", layout="wide")
-    st.title("Bill Helpdesk")
+    st.html(STYLE)
+    st.html(HERO)
     try:
         settings = load_settings()
         service, store = get_service(settings)
@@ -390,7 +449,10 @@ def main() -> None:
         st.error(str(e))
         st.stop()
     email = sign_in()
-    if sidebar(email, store) == TICKETS:
+    sidebar(email)
+    if reference := st.session_state.pop("new_ticket", None):
+        st.toast(f"{reference} created. You'll find it under My tickets.", icon="🎉")
+    if view_switch(email, store) == TICKETS:
         tickets_page(store, settings, email)
         return
     st.write("Welcome! Share your bill and I'll walk you through it. 😊")
@@ -402,6 +464,7 @@ def main() -> None:
     cases = store.list_cases(email)
     if not cases:
         st.info("No cases yet. Add a picture of your bill and I'll take a look.")
+        st.html(STEPS)
         return
     if case := case_list(cases):
         case_view(case, service, store, settings, email)

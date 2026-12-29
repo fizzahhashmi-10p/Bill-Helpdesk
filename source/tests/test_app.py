@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from conftest import make_png
 from streamlit.testing.v1 import AppTest
 
 from helpdesk import tickets
@@ -142,7 +143,7 @@ def test_ticket_history_and_switching(app, png):
     app.store.create_ticket("two", EMAIL, "Second bill", "Taxes are wrong.", png)
     app.store.create_ticket("three", "other@example.com", "Not mine", "x", png)
     app.run()
-    app.radio(key="view").set_value("My tickets").run()
+    app.segmented_control(key="view").set_value("My tickets").run()
     assert not app.exception
     assert list(app.dataframe[0].value["Title"]) == ["Second bill", "First bill"]
     assert "Taxes are wrong." in texts(app.text)
@@ -150,6 +151,31 @@ def test_ticket_history_and_switching(app, png):
     assert "Units are wrong." in texts(app.text)
     click(app, "Mark as resolved")
     assert "Marked resolved" in texts(app.text)
-    assert "Open tickets: 1" in texts(app.caption)
+    assert "Open tickets: 1" in texts(app.markdown)
     click(app, "Reopen ticket")
     assert [e for e, _ in app.store.list_tickets(EMAIL)[1].history] == ["Created", "Marked resolved", "Reopened"]
+
+
+def test_suggested_question_is_asked_in_one_click(app, monkeypatch):
+    monkeypatch.setattr(BillService, "answer", lambda *a, **k: Answer("On the 28th.", []))
+    app.add()
+    app.run()
+    click(app, "When is my due date?")
+    assert "On the 28th." in texts(app.text)
+
+
+def test_no_second_ticket_for_the_same_bill(app, extraction):
+    wrong = extraction.model_copy(deep=True)
+    wrong.bill.units_consumed = 999
+    app.add(wrong)
+    app.run()
+    click(app, "Create ticket")
+    again = app.store.save_case("again.png", make_png(color="gray"), wrong, None, EMAIL)
+    app.run()
+    app.selectbox(key="selected").select(again).run()
+    assert app.header[0].value == "again.png"
+    assert "TKT-00001" in texts(app.markdown)
+    assert "Create ticket" not in [b.label for b in app.button]
+    click(app, "View ticket")
+    assert app.segmented_control(key="view").value == "My tickets"
+    assert len(app.store.list_tickets(EMAIL)) == 1

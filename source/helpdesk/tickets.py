@@ -21,6 +21,18 @@ def is_email(text: str) -> bool:
     return bool(_EMAIL.fullmatch(text))
 
 
+def bill_identity(e: Extraction) -> str:
+    """Recognises the same bill in another photo. Empty if too little was read to be sure.
+
+    Account numbers are never read, so this uses the provider, month, meter reading and amount.
+    """
+    b = e.bill
+    values = (b.current_reading, b.payable_within_due_date)
+    if b.bill_month is None or None in values:
+        return ""
+    return "|".join([b.provider, b.bill_month, *(f"{v:.2f}" for v in values)])
+
+
 def draft(e: Extraction, email: str) -> tuple[str, str]:
     """A title and description saying what was found wrong. No model is involved."""
     bill = e.bill

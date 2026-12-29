@@ -42,9 +42,9 @@ The case list can be filtered by status and provider.
 
 ## Review tickets
 
-A bill marked Needs review offers a ticket for the billing authority, with a title, a description of what didn't add up and the bill attached. You can edit the text before creating it. Each case gets one ticket.
+A bill marked Needs review offers a ticket for the billing authority, with a title, a description of what didn't add up and the bill attached. You can edit the text before creating it. Each bill gets one ticket. Once it exists, the app links to it instead of offering another, also when the same bill is uploaded again as a different photo. That match uses the provider, month, meter reading and amount, so it can miss if one of them is read differently.
 
-**My tickets** in the sidebar keeps the history, including tickets for bills you later remove. Filter by Open or Resolved, switch between tickets, and see when each was created, emailed, resolved or reopened. Resolving is something you mark yourself; the app doesn't read replies from the authority.
+**My tickets**, in the switch at the top of the page, keeps the history, including tickets for bills you later remove. Filter by Open or Resolved, switch between tickets, and see when each was created, emailed, resolved or reopened. Resolving is something you mark yourself; the app doesn't read replies from the authority.
 
 By default the ticket is saved in the app and can be downloaded as an `.eml` file. To email it, set `TICKET_TO` to a dummy inbox you control and fill in the `SMTP_` settings in `.env`. For Gmail, use `smtp.gmail.com`, port 465 and an [app password](https://myaccount.google.com/apppasswords).
 

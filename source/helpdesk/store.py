@@ -81,6 +81,8 @@ class Store:
         # Databases made before cases belonged to someone lack the column.
         if "owner" not in [row[1] for row in self._run(lambda db: db.execute("PRAGMA table_info(cases)").fetchall())]:
             self._run(lambda db: db.execute("ALTER TABLE cases ADD COLUMN owner TEXT NOT NULL DEFAULT ''"))
+        if "bill" not in [row[1] for row in self._run(lambda db: db.execute("PRAGMA table_info(tickets)").fetchall())]:
+            self._run(lambda db: db.execute("ALTER TABLE tickets ADD COLUMN bill TEXT NOT NULL DEFAULT ''"))
 
     def _run(self, action):
         with closing(sqlite3.connect(self._path, timeout=30)) as db, db:
@@ -120,13 +122,24 @@ class Store:
             for id_, name, image, data, error in rows
         ]
 
-    def create_ticket(self, case_id: str, owner: str, title: str, description: str, image: bytes) -> Ticket:
-        """Save a ticket. A case has only one, so asking again returns the first."""
-        row = (case_id, owner, title, description, image, datetime.now(UTC).isoformat())
+    def find_ticket(self, owner: str, case_id: str, bill: str = "") -> Ticket | None:
+        """The owner's ticket for this case, or for the same bill uploaded as another image."""
+        row = self._run(lambda db: db.execute(
+            "SELECT number FROM tickets WHERE owner = ? AND (case_id = ? OR (bill != '' AND bill = ?)) "
+            "ORDER BY number", (owner, case_id, bill)).fetchone())
+        return next((t for t in self.list_tickets(owner) if row and t.number == row[0]), None)
+
+    def create_ticket(
+        self, case_id: str, owner: str, title: str, description: str, image: bytes, bill: str = ""
+    ) -> Ticket:
+        """Save a ticket. A bill has only one, so asking again returns the first."""
+        if existing := self.find_ticket(owner, case_id, bill):
+            return existing
+        row = (case_id, owner, title, description, image, datetime.now(UTC).isoformat(), bill)
         self._run(lambda db: db.execute(
-            "INSERT OR IGNORE INTO tickets (case_id, owner, title, description, image, created) "
-            "VALUES (?, ?, ?, ?, ?, ?)", row))
-        return next(t for t in self.list_tickets(owner) if t.case_id == case_id)
+            "INSERT OR IGNORE INTO tickets (case_id, owner, title, description, image, created, bill) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)", row))
+        return self.find_ticket(owner, case_id, bill)
 
     def mark_sent(self, number: int) -> None:
         self._run(lambda db: db.execute("UPDATE tickets SET sent = 1 WHERE number = ?", (number,)))

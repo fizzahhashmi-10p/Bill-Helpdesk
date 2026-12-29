@@ -85,3 +85,15 @@ The solution's own AI prompts are in `source/helpdesk/prompts/`. Its requests to
 **2026-12-29 03:57 UTC**
 
 > Improve the ticketing system so that tickets are maintained over time: give users a view of their ticket history and let them switch between tickets.
+
+**2026-12-29 04:01 UTC**
+
+> Redesign the user interface to be more colorful, interactive and inviting, and move the switch between tickets and bills to a clearly visible position.
+
+**2026-12-29 04:10 UTC**
+
+> If a ticket already exists for a bill, do not offer the option to create another one, to avoid duplicates.
+
+**2026-12-29 04:12 UTC**
+
+> Remove the balloon animation popups.
