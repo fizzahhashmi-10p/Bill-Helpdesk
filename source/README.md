@@ -120,5 +120,5 @@ Bill images are sent to the Gemini API. On the free tier, Google may use them to
 - **Models in the solution:** Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`) and Gemini 3.1 Flash-Lite (`gemini-3.1-flash-lite`)
 - **APIs and services:** Google Gemini API (free tier)
 - **OCR libraries:** none
-- **AI tools used to write the code:** Claude Code (Claude Opus 5.6)
+- **AI tools used to write the code:** Claude Code (Claude Opus 5.6 and Claude Sonnet 5.6)
 - **Prompts and history:** coding prompts are in `../trajectory/coding_prompts.md`, and the solution's AI calls are in `../trajectory/llm_calls.jsonl`

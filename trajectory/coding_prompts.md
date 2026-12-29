@@ -93,7 +93,3 @@ The solution's own AI prompts are in `source/helpdesk/prompts/`. Its requests to
 **2026-12-29 04:10 UTC**
 
 > If a ticket already exists for a bill, do not offer the option to create another one, to avoid duplicates.
-
-**2026-12-29 04:12 UTC**
-
-> Remove the balloon animation popups.
