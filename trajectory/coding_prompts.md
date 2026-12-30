@@ -109,3 +109,13 @@ The solution's own AI prompts are in `source/helpdesk/prompts/`. Its requests to
 **2026-12-29 15:12 UTC**
 
 > Make the pie in the pie chart larger.
+
+**2026-12-30 12:15 UTC**
+
+> Make the sign-in page more symmetrical, with all content spanning a consistent width. Add a background so the page does not look empty, and consider placing the email sign-in box on a card.
+
+## Session 4
+
+**2026-12-30 14:09 UTC**
+
+> Review the code and implement any worthwhile improvements. Once none remain, commit the code and create the final zip archive for submission.

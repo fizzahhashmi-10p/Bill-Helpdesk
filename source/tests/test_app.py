@@ -1,9 +1,11 @@
 """Runs the real app screen with saved cases and a fake model."""
 
+import io
 from pathlib import Path
 
 import pytest
 from conftest import make_png
+from PIL import Image
 from streamlit.testing.v1 import AppTest
 
 from helpdesk import tickets
@@ -96,6 +98,32 @@ def test_unread_case_shows_reason_and_can_be_removed(app):
     assert "gas bill" in texts(app.error)
     click(app, "Remove this case")
     assert "No cases yet" in texts(app.info)
+
+
+def test_unread_case_can_be_tried_again(app, monkeypatch, extraction):
+    monkeypatch.setattr(BillService, "extract", lambda *a, **k: extraction)
+    app.add(None, "The Gemini API is busy.")
+    app.run()
+    click(app, "Try again")
+    assert "Ready" in texts(app.success)
+    assert not app.error
+
+
+def test_uploaded_bill_is_opened(app, monkeypatch, extraction):
+    monkeypatch.setattr(BillService, "extract", lambda *a, **k: extraction)
+    app.add()
+    app.run()
+    app.file_uploader[0].upload("new.png", make_png(color="gray"), "image/png")
+    click(app, "Read bills")
+    assert app.header[0].value == "new.png"
+
+
+def test_phone_jpeg_is_attached_as_jpeg(app):
+    photo, frame = io.BytesIO(), Image.new("RGB", (600, 800))
+    frame.save(photo, "MPO", save_all=True, append_images=[frame.copy()])
+    ticket = app.store.create_ticket("one", EMAIL, "Title", "Text", photo.getvalue())
+    [bill] = tickets.message(ticket, load_settings()).iter_attachments()
+    assert (bill.get_content_type(), bill.get_filename()) == ("image/jpeg", "TKT-00001-bill.jpeg")
 
 
 def test_asks_for_email_first(app):

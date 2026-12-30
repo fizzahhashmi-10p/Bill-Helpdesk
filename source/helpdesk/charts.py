@@ -13,8 +13,8 @@ GROUP_COLORS = {
     "Surcharges": "#EDA100",
     "Other": "#2A78D6",
 }
-_GROUPS = {"energy": "Energy", "gst": "GST and taxes", "fpa": "Fuel price adjustment", "fixed": "Fixed charges",
-           "surcharge": "Surcharges"}
+_CHARGE_GROUPS = {"energy": "Energy", "fpa": "Fuel price adjustment", "fixed": "Fixed charges", "surcharge": "Surcharges"}
+_TAXES = "GST and taxes"
 AMOUNT = "Bill amount"
 UNITS = "Units"
 # The ring fills the space it has, leaving room for the percentages around it.
@@ -26,17 +26,17 @@ def breakdown(e: Extraction) -> tuple[list[dict], float]:
     b = e.bill
     amounts: dict[str, float] = {}
     credits = 0.0
-    lines = [(x.type, x.amount) for x in [*b.charges, *b.taxes]]
+    lines = [(_CHARGE_GROUPS.get(x.type, "Other"), x.amount) for x in b.charges]
+    lines += [(_TAXES, x.amount) for x in b.taxes]
     # Some bills print only a combined tax figure.
     if not b.taxes and b.total_taxes:
-        lines.append(("gst", b.total_taxes))
-    for kind, amount in lines:
+        lines.append((_TAXES, b.total_taxes))
+    for group, amount in lines:
         if amount is None:
             continue
         if amount < 0:
             credits += amount
             continue
-        group = _GROUPS.get(kind, "Other")
         amounts[group] = amounts.get(group, 0) + amount
     total = sum(amounts.values())
     slices = [

@@ -134,7 +134,7 @@ def test_fuel_adjustment_month_accepts_the_printed_form(extraction, printed, mon
 
 def test_pie_groups_charges_with_taxes_and_leaves_out_credits(extraction):
     slices, credits = charts.breakdown(extraction)
-    assert {s["part"]: s["amount"] for s in slices} == {"Energy": 3000.5, "GST and taxes": 450, "Other": 50}
+    assert {s["part"]: s["amount"] for s in slices} == {"Energy": 3000.5, "GST and taxes": 500}
     assert credits == -500
     assert sum(s["share"] for s in slices) == pytest.approx(1)
 

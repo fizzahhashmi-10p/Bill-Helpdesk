@@ -49,6 +49,24 @@ STYLE = """
 }
 </style>
 """
+# Only on the sign-in page: one centred width for everything, a soft background and a raised card.
+SIGN_IN_STYLE = """
+<style>
+.stApp {background:
+  radial-gradient(circle at 8% 18%, rgba(108, 76, 241, .22), transparent 38%),
+  radial-gradient(circle at 92% 30%, rgba(192, 75, 216, .18), transparent 36%),
+  radial-gradient(circle at 75% 95%, rgba(255, 122, 89, .22), transparent 42%),
+  radial-gradient(circle at 15% 92%, rgba(27, 175, 122, .13), transparent 36%),
+  #FBFAFF;}
+[data-testid="stHeader"] {background: transparent;}
+[data-testid="stMainBlockContainer"] {max-width: 860px; padding-top: 4rem;}
+.hero, .step {text-align: center;}
+.st-key-signin-card {background: white; border-radius: 22px; padding: 2rem;
+  box-shadow: 0 14px 40px rgba(67, 49, 143, .14); text-align: center;}
+.st-key-signin-card h3, .st-key-signin-card p {text-align: center;}
+.st-key-signin-card [data-testid="stWidgetLabel"] {justify-content: center;}
+</style>
+"""
 HERO = """
 <div class="hero">
   <h1>⚡ Bill Helpdesk</h1>
@@ -59,7 +77,7 @@ STEPS = """
 <div class="steps">
   <div class="step" style="background:#E8E1FF"><b>📤 1. Share your bill</b>Upload a photo or a scan.</div>
   <div class="step" style="background:#FFE3F4"><b>💬 2. Ask anything</b>Get a plain answer about it.</div>
-  <div class="step" style="background:#FFE9DC"><b>🎫 3. Raise a ticket</b>If the numbers don't add up.</div>
+  <div class="step" style="background:#FFE9DC"><b>🎫 3. Raise a ticket</b>If sums don't add up.</div>
 </div>
 """
 
@@ -90,11 +108,10 @@ def sign_in() -> str:
     if email := st.session_state.get("email"):
         return email
     st.html(STEPS)
-    _, middle, _ = st.columns([1, 2, 1])
-    with middle:
-        st.markdown("### Hi there! 👋")
+    with st.container(key="signin-card"):
+        st.subheader("Hi there! 👋", anchor=False)
         st.write("I'm here to help you make sense of your electricity bill. First, what's your email?")
-        with st.form("sign-in"):
+        with st.form("sign-in", border=False):
             entered = st.text_input("Your email", placeholder="you@example.com", icon="📧")
             submitted = st.form_submit_button("Let's get started", type="primary", width="stretch")
     if submitted:
@@ -128,9 +145,10 @@ def view_switch(email: str, store: Store) -> str:
 
 def read_bills(
     files: list[tuple[str, bytes]], service: BillService, store: Store, workers: int, email: str
-) -> None:
-    """Read each bill and save it as a case. A failed bill doesn't stop the others."""
+) -> str | None:
+    """Read each bill and save it as a case. A failed bill doesn't stop the others. Returns the last case's ID."""
     usable = []
+    case_id = None
     for name, data in files:
         try:
             open_bill(data)
@@ -145,17 +163,17 @@ def read_bills(
             return None, e
 
     if not usable:
-        return
+        return None
     with st.spinner(f"Reading {len(usable)} bill(s) for you. This usually takes about a minute."), ThreadPoolExecutor(workers) as pool:
         results = list(pool.map(read, usable))
     for (name, data), (extraction, error) in zip(usable, results, strict=True):
         if isinstance(error, ConfigError):
             st.error(str(error))
-            return
+            return case_id
         case_id = store.save_case(name, data, extraction, str(error) if error else None, email)
-        st.session_state.selected = case_id
         if error:
             st.error(f"{name}: {error}")
+    return case_id
 
 
 def upload_section(service: BillService, store: Store, workers: int, email: str) -> None:
@@ -163,7 +181,8 @@ def upload_section(service: BillService, store: Store, workers: int, email: str)
         files = st.file_uploader("📤 Add bill images", type=["png", "jpg", "jpeg"], accept_multiple_files=True)
         submitted = st.form_submit_button("Read bills", type="primary", icon="✨")
     if submitted and files:
-        read_bills([(f.name, f.getvalue()) for f in files], service, store, workers, email)
+        if case_id := read_bills([(f.name, f.getvalue()) for f in files], service, store, workers, email):
+            st.session_state.selected = case_id
     elif submitted:
         st.info("Please choose one or more bill images first.")
 
@@ -495,7 +514,8 @@ def case_view(case: Case, service: BillService, store: Store, settings: Settings
 
 def main() -> None:
     st.set_page_config(page_title="Bill Helpdesk", page_icon="⚡", layout="wide")
-    st.html(STYLE)
+    # One element, so the sign-in look goes as soon as the next page starts to load.
+    st.html(STYLE if "email" in st.session_state else STYLE + SIGN_IN_STYLE)
     st.html(HERO)
     try:
         settings = load_settings()

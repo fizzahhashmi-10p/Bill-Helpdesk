@@ -70,6 +70,8 @@ def message(ticket: Ticket, settings: Settings) -> EmailMessage:
     mail["Reply-To"] = ticket.owner
     mail.set_content(ticket.description)
     kind = Image.open(io.BytesIO(ticket.image)).format.lower()
+    # Some phones save JPEGs with extra frames. Mail apps only know them as JPEG.
+    kind = "jpeg" if kind == "mpo" else kind
     mail.add_attachment(ticket.image, maintype="image", subtype=kind, filename=f"{ticket.reference}-bill.{kind}")
     return mail
 
